@@ -19,9 +19,7 @@ export type ProfilePatch = Partial<Pick<Profile,
   "name" | "city" | "address" | "lat" | "lng" | "diet" | "allergens" | "default_budget"
 >>;
 export type LoginRequest = { email: string; password: string };
-export type SignupChallenge = { challenge_id: string; email: string };
-export type SignupRequest = ProfilePatch & LoginRequest & Pick<Profile, "name" | "city"> &
-  SignupChallenge & { code: string };
+export type SignupRequest = ProfilePatch & LoginRequest & Pick<Profile, "name" | "city">;
 export type EvaluationRequest = Pick<Profile, "city" | "diet" | "allergens"> & { budget: number };
 export type TokenResponse = { token: string };
 
@@ -213,8 +211,6 @@ function withQuery(path: string, filters?: SearchFilters) {
 
 export const api = {
   login: (body: LoginRequest) => json<TokenResponse>("/auth/login", { method: "POST", body }),
-  sendSignupCode: (email: string) =>
-    json<SignupChallenge>("/auth/signup/code", { method: "POST", body: { email } }),
   signup: (body: SignupRequest) => json<TokenResponse>("/auth/signup", { method: "POST", body }),
   demoToken: (body: EvaluationRequest) => json<TokenResponse>("/eval/token", { method: "POST", body }),
   getProfile: (token: string, signal?: AbortSignal) => json<Profile>("/profile", { token, signal }),

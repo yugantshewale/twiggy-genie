@@ -36,34 +36,14 @@ Set `JWT_SECRET` to a random deployment secret of at least 32 bytes
 (`openssl rand -hex 32` generates one). `JWT_TTL_MINUTES` defaults to 60.
 Migrations and seeding need only the database settings.
 
-### Signup email verification
+### Account signup
 
-Signup sends codes through the Resend HTTPS API, which works on Render Free.
-
-1. Create a **Sending access** key in [Resend](https://resend.com/api-keys).
-2. For public signup, [verify a domain you own](https://resend.com/domains) and
-   use an address on that domain, such as `accounts@mail.example.com`. For
-   testing without a domain, use `onboarding@resend.dev` and sign up only with
-   the email address associated with your Resend account.
-3. In the Render backend service's **Environment** tab, set `RESEND_API_KEY`
-   to the key and `RESEND_FROM` to the sender email address. Save and deploy
-   the backend version that uses Resend. Remove the old `SMTP_*` settings.
-4. Sign up with a fresh email address to confirm delivery and code verification.
-
-For local development, set the same variables in `backend/.env`. No Vercel
-settings or new database migration are needed. Existing accounts, demo
-profiles, and `/api/eval/token` work without Resend.
-
-`POST /api/auth/signup/code` accepts `{"email":"user@example.com"}` and returns
-a `challenge_id` and the normalized delivery address (the same address Twiggy
-uses for login). Send that ID and the six-digit `code` with the usual account
-details to `POST /api/auth/signup` to create the account and receive a token.
-Codes expire after 10 minutes or five wrong attempts. To resend, call the code
-endpoint again after 60 seconds and use the new challenge ID.
-
-For public signup, apply an ingress rate limit to `/api/auth/signup/code` to
-limit bulk sends across different email addresses. Periodically prune expired
-challenges with `DELETE FROM signup_challenges WHERE sent_at < now() - interval '10 minutes';`.
+`POST /api/auth/signup` accepts `email`, `password`, `name`, `city`, and
+optional profile preferences. It creates the account and returns `{"token":"..."}`.
+Email is a login identifier; signup does not verify mailbox ownership or require
+an email provider. Passwords are hashed with Argon2 and duplicate emails are rejected.
+Existing accounts can sign in as before. Migration `0003` remains in place so an
+existing database can also be used by the separate SMTP `otp` branch.
 
 ### Catalogue behavior
 

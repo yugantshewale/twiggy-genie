@@ -28,7 +28,7 @@ Source: [public GitHub repository](https://github.com/yugantshewale/twiggy-genie
 | Remote tools | FastMCP, Streamable HTTP, per-user bearer JWT | [`backend/src/app/mcp/server.py`](backend/src/app/mcp/server.py) |
 | Web agent | Next.js App Router, React, TypeScript, Vercel AI SDK, Gemini or Groq | [`frontend/app/api/chat/route.ts`](frontend/app/api/chat/route.ts) |
 | Web UI | React, TanStack Query, browser speech APIs and authenticated SSE | [`frontend/components`](frontend/components) |
-| Signup email | Resend HTTPS API | [`signup_verification.py`](backend/src/app/services/signup_verification.py) |
+| Account signup | Email and password with Argon2 hashing | [`auth_service.py`](backend/src/app/services/auth_service.py) |
 | Data and evaluation | Supplied JSON/CSV, pytest, Node test runner, live eval script | [`data/twiggy_genie_v1`](data/twiggy_genie_v1) · [`frontend/scripts/eval.mjs`](frontend/scripts/eval.mjs) |
 
 ## Dataset
@@ -95,11 +95,9 @@ npm run dev
 
 Open <http://localhost:3000> and pick a demo profile. Check or confirm the displayed allergies when prompted. The demo creates a fresh user and needs no signup email. For an optimized build, use `npm run build` and then `npm run start`.
 
-### 3. Optional: enable signup email
+### 3. Create an account
 
-Create a [Resend Sending access key](https://resend.com/api-keys) and set `RESEND_API_KEY` and `RESEND_FROM` in **the backend environment**. Use `onboarding@resend.dev` to test only with the address on your Resend account. For public signup, [verify a domain you control](https://resend.com/domains) and set `RESEND_FROM` to an address on that domain. Render Free uses the Resend HTTPS API; no SMTP ports are needed.
-
-The UI sends a six-digit code before account creation. It expires after ten minutes or five wrong attempts; resends wait 60 seconds and a failed resend keeps the last valid code. Existing accounts, demo profiles and evaluator tokens do not depend on email. See the [signup routes and setup](backend/README.md#signup-email-verification).
+Choose **Sign up**, enter your name, email, password and delivery city, then select **Create account**. Signup signs you in immediately and does not verify mailbox ownership. It needs no SMTP or email API settings. The [separate `otp` branch](https://github.com/yugantshewale/twiggy-genie/tree/otp) preserves the original SMTP verification flow for hosts that allow SMTP.
 
 ## Connect an MCP client
 
@@ -170,7 +168,7 @@ Use `Authorization: Bearer <token>` except for signup, login, eval token and hea
 
 | Area | Routes |
 | --- | --- |
-| Auth/profile | `POST /api/auth/signup/code`, `POST /api/auth/signup`, `POST /api/auth/login`, `GET/PATCH /api/profile` |
+| Auth/profile | `POST /api/auth/signup`, `POST /api/auth/login`, `GET/PATCH /api/profile` |
 | Catalogue | `GET /api/restaurants`, `GET /api/restaurants/{restaurant_id}/menu` |
 | Cart | `GET/POST/PATCH/DELETE /api/cart`; POST increments, PATCH sets exact quantity (zero removes), DELETE clears |
 | Orders | `POST /api/orders/preview`, `GET/POST /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel` |
@@ -255,7 +253,7 @@ npm run typecheck
 npm run build
 ```
 
-Backend integration tests cover REST, real MCP transport, user isolation, dietary rules, cart/checkout behavior, order status, and signup with a simulated Resend response. Frontend tests cover API calls, checkout approval, stream parsing, commerce state, clarification, budget parsing, and eval scoring. The live model eval above is separate from these deterministic checks.
+Backend integration tests cover REST, real MCP transport, user isolation, dietary rules, cart/checkout behavior, order status, and direct signup, including concurrent duplicate requests. Frontend tests cover API calls, checkout approval, stream parsing, commerce state, clarification, budget parsing, and eval scoring. The live model eval above is separate from these deterministic checks.
 
 ## Deployment
 
@@ -273,11 +271,10 @@ Backend integration tests cover REST, real MCP transport, user isolation, dietar
 | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW`, `DATABASE_POOL_TIMEOUT` | Optional connection-pool settings; default `10`, `10`, `30` seconds for the timeout |
 | `MCP_ALLOWED_HOSTS` | JSON list of backend hostnames, e.g. `["twiggy-genie-backend-3s1n.onrender.com"]`, without `https://` or paths |
 | `CORS_ORIGINS` | JSON list of allowed origins, e.g. `["https://twiggy-genie-frontend-silk.vercel.app"]`; include the Inspector's origin if using it directly from the browser |
-| `RESEND_API_KEY`, `RESEND_FROM` | Optional; needed only for new email signup |
 
 ### Vercel: Genie
 
-Import the repo with **Root Directory** `frontend` and the Next.js preset. Set `BACKEND_URL=https://twiggy-genie-backend-3s1n.onrender.com` **before building**, with no `/api` or `/mcp` suffix. Set `AI_PROVIDER`, its API key, optional `AI_MODEL`, and a separate random `GENIE_CHECKOUT_SECRET` (for example using `openssl rand -hex 32`). Keep the checkout secret the same across instances; without it the default is process-local and pending confirmations can become unusable across serverless invocations. After changing build-time settings, redeploy. Email settings go only on Render.
+Import the repo with **Root Directory** `frontend` and the Next.js preset. Set `BACKEND_URL=https://twiggy-genie-backend-3s1n.onrender.com` **before building**, with no `/api` or `/mcp` suffix. Set `AI_PROVIDER`, its API key, optional `AI_MODEL`, and a separate random `GENIE_CHECKOUT_SECRET` (for example using `openssl rand -hex 32`). Keep the checkout secret the same across instances; without it the default is process-local and pending confirmations can become unusable across serverless invocations. After changing build-time settings, redeploy.
 
 ### Troubleshooting
 
@@ -287,7 +284,7 @@ Import the repo with **Root Directory** `frontend` and the Next.js preset. Set `
 | REST works but chat returns `503` when using tools | Call the backend `/mcp` directly. `421 Misdirected Request` means the host is missing from `MCP_ALLOWED_HOSTS`. Set the exact Render hostname and redeploy. |
 | Direct `/mcp` without a token returns `401` | Expected; the host reached bearer auth. Get a fresh evaluator token and use it for `tools/list`. If the MCP client shows `403` with an Origin, check `CORS_ORIGINS`. |
 | Chats fail before returning model text | Check Vercel's server-side provider variables, model ID, quota, and `/mcp` connection. A clarification response can work even when MCP or the model is unavailable. |
-| Signup code does not arrive | Check Render's `RESEND_API_KEY` and `RESEND_FROM` and the Resend email activity. The test sender can deliver only to your Resend account email. |
+| Signup still asks for a code | Check that both Vercel and Render have deployed the latest `main` revision. |
 | Confirmation expired or cart changed | Preview again and approve the new total. Check that Vercel instances share `GENIE_CHECKOUT_SECRET`. |
 
 ## Assessment checklist
@@ -296,7 +293,7 @@ The brief requires a public repository created after unlock, a remote bearer-aut
 
 | Rubric area | Points | Implementation and evidence |
 | --- | ---: | --- |
-| **M1 — Auth and data model** | 10 | Verified-email signup, login, profile address/diet/allergens/budget, scoped cart and order queries. Try two fresh tokens and verify their cart/order state is separate. |
+| **M1 — Auth and data model** | 10 | Email/password signup and login, profile address/diet/allergens/budget, scoped cart and order queries. Try two fresh tokens and verify their cart/order state is separate. |
 | **M2 — Commerce API** | 15 | Filtered search and menus, distance-based ETA, cart pricing, closed/different-city order checks and simulated lifecycle. Use `/docs` and backend integration tests. |
 | **M3 — MCP server** | 20 | Eight typed tools, per-user bearer auth, single-use preview confirmation, tested with a real FastMCP client. Inspector instructions are above; no claim that every desktop client has been independently tested. |
 | **M4 — Agent quality** | 20 | Genie uses the same tools, asks one question for common vague requests, supports cart edits and gates order placement on an explicit reply. Multi-turn interpretation and reaching checkout successfully remain model-dependent; see measured failures. |

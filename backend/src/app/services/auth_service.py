@@ -17,9 +17,8 @@ from app.schemas import (
     LoginRequest,
     Profile,
     ProfilePatch,
-    VerifiedSignupRequest,
+    SignupRequest,
 )
-from app.services.signup_verification import consume_code
 from app.services.errors import ServiceError
 from app.services.guardrails import normalize_allergens
 
@@ -123,47 +122,37 @@ async def create_evaluation_user(
 async def signup(
     sessions: async_sessionmaker[AsyncSession],
     settings: AppSettings,
-    request: VerifiedSignupRequest,
+    request: SignupRequest,
 ) -> str:
     city, lat, lng = resolve_city(request.city)
     email = request.email.casefold()
     try:
         async with sessions.begin() as session:
-            verified = await consume_code(
-                session, settings, email, request.challenge_id, request.code
+            password_hash = await to_thread.run_sync(
+                _PASSWORD_HASHER.hash,
+                request.password.get_secret_value(),
+                limiter=_PASSWORD_LIMITER,
             )
-            if verified:
-                password_hash = await to_thread.run_sync(
-                    _PASSWORD_HASHER.hash,
-                    request.password.get_secret_value(),
-                    limiter=_PASSWORD_LIMITER,
-                )
-                user = User(
-                    email=email,
-                    password_hash=password_hash,
-                    name=request.name,
-                    city=city,
-                    address=request.address,
-                    lat=lat if request.lat is None else request.lat,
-                    lng=lng if request.lng is None else request.lng,
-                    diet=request.diet,
-                    allergens=sorted(normalize_allergens(request.allergens)),
-                    default_budget=request.default_budget,
-                )
-                session.add(user)
-                await session.flush()
+            user = User(
+                email=email,
+                password_hash=password_hash,
+                name=request.name,
+                city=city,
+                address=request.address,
+                lat=lat if request.lat is None else request.lat,
+                lng=lng if request.lng is None else request.lng,
+                diet=request.diet,
+                allergens=sorted(normalize_allergens(request.allergens)),
+                default_budget=request.default_budget,
+            )
+            session.add(user)
+            await session.flush()
     except IntegrityError as exc:
         if getattr(exc.orig, "sqlstate", None) != "23505":
             raise
         raise ServiceError(
             "email_exists", "An account with this email already exists."
         ) from None
-    if not verified:
-        raise ServiceError(
-            "invalid_signup_code",
-            "That code is incorrect, expired, or out of attempts. Check the code or request a new one.",
-            400,
-        )
     return issue_token(settings, user.id)
 
 

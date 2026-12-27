@@ -101,22 +101,6 @@ class SignupRequest(ProfilePatch):
     default_budget: Budget = 500
 
 
-class SignupCodeRequest(Input):
-    email: EmailStr
-
-
-class SignupCodeResponse(Output):
-    challenge_id: UUID
-    email: str
-
-
-class VerifiedSignupRequest(SignupRequest):
-    challenge_id: UUID
-    code: Annotated[
-        str, StringConstraints(pattern=r"^[0-9]{6}$", min_length=6, max_length=6)
-    ]
-
-
 class TokenResponse(BaseModel):
     token: str
 

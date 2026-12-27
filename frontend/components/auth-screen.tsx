@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ArrowRight, ChefHat, Leaf, LockKeyhole, Mail, Wallet, type LucideIcon } from "lucide-react";
-import { api, cities, type EvaluationRequest, type SignupChallenge, type TokenResponse } from "@/lib/api";
+import { api, cities, type EvaluationRequest, type TokenResponse } from "@/lib/api";
 import { Brand } from "./brand";
 import { useAuth } from "./auth-context";
 
@@ -18,7 +18,6 @@ export function AuthScreen() {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [passwordMismatch, setPasswordMismatch] = useState(false);
-  const [challenge, setChallenge] = useState<SignupChallenge | null>(null);
   const signup = mode === "signup";
 
   async function run(label: string, request: () => Promise<void>) {
@@ -35,12 +34,6 @@ export function AuthScreen() {
 
   function authenticate(label: string, request: () => Promise<TokenResponse>) {
     return run(label, () => signIn(request));
-  }
-
-  function sendCode(email: string) {
-    return run("code", async () => {
-      setChallenge(await api.sendSignupCode(email));
-    });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -65,16 +58,10 @@ export function AuthScreen() {
       setError("Enter your name.");
       return;
     }
-    if (!challenge) {
-      void sendCode(credentials.email);
-      return;
-    }
     void authenticate("account", () => api.signup({
       ...credentials,
-      ...challenge,
       name,
       city: String(data.get("city") ?? ""),
-      code: String(data.get("code") ?? ""),
     }));
   }
 
@@ -85,14 +72,11 @@ export function AuthScreen() {
           <Brand />
         </header>
         <div className="auth-content" data-flow={signup ? "signup" : "login"}>
-          {signup && <p className="mb-2 text-xs font-semibold text-accent-ink">Step {challenge ? "2" : "1"} of 2</p>}
           <h1 className="text-[clamp(1.75rem,3vw,2.25rem)] leading-tight font-bold tracking-tight">
-            {challenge ? "Verify your email" : signup ? "Create your account" : "Log in to Twiggy"}
+            {signup ? "Create your account" : "Log in to Twiggy"}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            {challenge
-              ? <>We sent a code to <strong className="block wrap-anywhere">{challenge.email}</strong></>
-              : signup ? "Add your details, then confirm your email with a code." : "Find meals that fit your diet, allergies and budget."}
+            {signup ? "Enter your details to start ordering with Genie." : "Find meals that fit your diet, allergies and budget."}
           </p>
           {sessionExpired && <p className="form-error mt-3" role="status">Your session expired. Log in again or open a new demo.</p>}
           <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1" aria-label="Account options" role="group">
@@ -106,7 +90,6 @@ export function AuthScreen() {
                 onClick={() => {
                   if (option === mode) return;
                   setMode(option);
-                  setChallenge(null);
                   setError("");
                   setPasswordMismatch(false);
                 }}
@@ -116,7 +99,7 @@ export function AuthScreen() {
             ))}
           </div>
           <form key={mode} className="mt-4 grid gap-3" onSubmit={submit}>
-            <fieldset hidden={challenge !== null} disabled={pending !== null}>
+            <fieldset disabled={pending !== null}>
               <div className="grid gap-3">
                 {signup && (
                   <label className="field-label">Name
@@ -164,29 +147,11 @@ export function AuthScreen() {
                 )}
               </div>
             </fieldset>
-            {challenge && (
-              <div>
-                <label className="field-label">Verification code
-                  <input key={challenge.challenge_id} className="field auth-code" name="code" inputMode="numeric"
-                    autoComplete="one-time-code" aria-describedby="signup-code-help"
-                    pattern="[0-9]{6}" maxLength={6} autoFocus required />
-                </label>
-                <p id="signup-code-help" className="mt-2 text-xs text-muted-foreground">Enter the 6-digit code within 10 minutes.</p>
-              </div>
-            )}
             {error && <p className="form-error" role="alert">{error}</p>}
             <button type="submit" className="button-primary mt-1 min-h-12 py-2" disabled={pending !== null}>
-              {pending === "account" ? (challenge ? "Checking code…" : "Logging in…") : pending === "code" ? "Sending code…" :
-                 challenge ? "Verify and create account" : signup ? "Send verification code" : "Log in"}
+              {signup ? (pending === "account" ? "Creating account…" : "Create account")
+                : (pending === "account" ? "Logging in…" : "Log in")}
             </button>
-            {challenge && (
-              <div className="flex flex-wrap gap-x-4 text-sm font-semibold text-accent-ink">
-                <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending !== null}
-                  onClick={() => void sendCode(challenge.email)}>Resend code</button>
-                <button type="button" className="min-h-11 underline underline-offset-4" disabled={pending !== null}
-                  onClick={() => { setChallenge(null); setError(""); }}>Change email</button>
-              </div>
-            )}
           </form>
           {!signup && (
             <section className="mt-8 border-t border-border pt-4" aria-labelledby="demo-title">

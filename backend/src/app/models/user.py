@@ -54,6 +54,7 @@ class User(Base):
 
 
 class SignupChallenge(Base):
+    # Keep migration 0003 compatible with existing deployments and the OTP branch.
     __tablename__ = "signup_challenges"
 
     email: Mapped[str] = mapped_column(String(254), primary_key=True)

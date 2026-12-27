@@ -16,7 +16,6 @@ flowchart LR
     Rest --> Services["Shared auth, catalogue, cart, order services"]
     Mcp --> Services
     Services --> DB[("PostgreSQL")]
-    Services -->|"Signup email only: HTTPS"| Email["Resend"]
     Data["Supplied JSON fixtures"] -->|"Seed script"| DB
 ```
 
@@ -27,7 +26,7 @@ FastAPI and FastMCP are mounted in **one ASGI process**. Their adapters share bu
 | If you are learning about… | Follow these files, in order |
 | --- | --- |
 | How the backend comes up | [`main.py`](backend/src/app/main.py) → [`core/config.py`](backend/src/app/core/config.py) → [`core/database.py`](backend/src/app/core/database.py) → [`scripts/seed.py`](backend/scripts/seed.py) |
-| How a user becomes authenticated | [`api/auth.py`](backend/src/app/api/auth.py) → [`signup_verification.py`](backend/src/app/services/signup_verification.py) → [`auth_service.py`](backend/src/app/services/auth_service.py) → [`api/dependencies.py`](backend/src/app/api/dependencies.py) |
+| How a user becomes authenticated | [`api/auth.py`](backend/src/app/api/auth.py) → [`auth_service.py`](backend/src/app/services/auth_service.py) → [`api/dependencies.py`](backend/src/app/api/dependencies.py) |
 | How a search argument becomes a dish card | [`mcp/server.py`](backend/src/app/mcp/server.py) or [`api/catalogue.py`](backend/src/app/api/catalogue.py) → [`schemas.py`](backend/src/app/schemas.py) → [`catalogue_service.py`](backend/src/app/services/catalogue_service.py) → [`catalogue-cards.tsx`](frontend/components/catalogue-cards.tsx) |
 | How a cart edit or checkout reaches the database | [`chat/route.ts`](frontend/app/api/chat/route.ts) → [`checkout.ts`](frontend/lib/checkout.ts) → [`cart_service.py`](backend/src/app/services/cart_service.py) and [`order_service.py`](backend/src/app/services/order_service.py) |
 | How a status becomes an inline update | [`api/orders.py`](backend/src/app/api/orders.py) → [`sse.ts`](frontend/lib/sse.ts) → [`order-tracker.tsx`](frontend/components/order-tracker.tsx) |
@@ -38,7 +37,7 @@ FastAPI and FastMCP are mounted in **one ASGI process**. Their adapters share bu
 | Table | Purpose and important relationships |
 | --- | --- |
 | `users` | Identity, optional email for evaluator users, password hash for registered accounts, supported city, address, coordinates, diet, allergen labels, and budget. |
-| `signup_challenges` | One pending challenge per normalized email, with random challenge ID, verification digest, send timestamp, and attempt count. The six-digit plaintext code is not stored. |
+| `signup_challenges` | Legacy table retained for schema compatibility with the `otp` branch. Direct signup on `main` does not access it. |
 | `restaurants`, `dishes` | Seeded catalogue using the supplied stable IDs. Dishes reference their restaurant. Prices are integer rupees; availability and opening state are separate from discovery ranking. |
 | `carts`, `cart_items` | At most one cart per user. A cart has one restaurant and a revision. Composite references enforce that cart lines belong to that restaurant; quantity must be positive in stored rows. |
 | `order_confirmations` | A short-lived user-owned preview record with a cart snapshot, a digest, total, high-value flag, expiry, and used state. |
@@ -46,10 +45,10 @@ FastAPI and FastMCP are mounted in **one ASGI process**. Their adapters share bu
 
 Alembic creates the initial schema in [`0001`](backend/alembic/versions/0001_initial_twiggy_schema.py), adds delivery destination snapshots in [`0002`](backend/alembic/versions/0002_order_delivery_destination.py), and adds signup challenges in [`0003`](backend/alembic/versions/0003_signup_challenges.py). There is no separate cache database or background queue. Chat history is supplied with the current browser conversation; recent order context comes from PostgreSQL.
 
-### Auth and email
+### Authentication
 
-1. The signup code endpoint normalizes the email, reserves a challenge, checks for an existing account, and sends the six-digit code over HTTPS through Resend. A per-email cooldown and a process-local send limiter control concurrent sends. A failed send rolls back the reservation, preserving a previous valid code.
-2. Account creation validates the challenge ID against the email, expiry, attempt count and digest under a database lock. Passwords are hashed with Argon2. Successful registration or login issues a signed JWT. Evaluator tokens skip email and password setup and create a separate user using the requested profile.
+1. Signup validates account details, normalizes the email, and hashes the password with Argon2. The database's unique email constraint rejects duplicate accounts, including concurrent signups. The email is a login identifier; this flow does not establish mailbox ownership.
+2. Successful registration or login issues a signed JWT. Evaluator tokens skip email and password setup and create a separate user using the requested profile.
 3. REST and MCP validate signature, expiry, issuer, audience and subject, then resolve the user. The user ID comes from the authenticated request, never from model-supplied tool arguments. Service queries constrain carts, previews and orders to that user. The app stores the bearer in browser local storage and sends it explicitly; sign-out clears it.
 4. FastMCP validates Host/Origin for deployment and requires bearer auth before processing MCP messages. Each tool resolves the user's profile, validates Pydantic input and serializes a typed output. The transport is stateless; PostgreSQL is where commerce state lives.
 
@@ -125,7 +124,7 @@ sequenceDiagram
 | Availability and price | Closed/unavailable or undeliverable items rejected on mutation/checkout; server pricing and total, never model price | Search uses a startup snapshot and delivery speed is simulated |
 | Budget | Restaurant search enforces tool budget inclusive of delivery; Genie recognizes common strict whole-rupee ceilings on the current search turn | No universal multi-item or cross-turn conversational spend policy |
 | Catalogue prompt injection | Normalize/truncate text and drop instruction-like substrings before output; mark descriptions/tool data as untrusted in the prompt; keep placement outside model tools | Sanitization is heuristic; database rules and approval gates are the independent protection |
-| Signup and deployment | Code expiry/attempt limits, resend cooldown, server-side email/AI keys, explicit MCP host and browser origin configuration | Ingress rate limits and expired-record cleanup are deployment responsibilities |
+| Signup and deployment | Password hashing, unique email identifiers, server-side AI keys, explicit MCP host and browser origin configuration | Mailbox ownership is not verified on `main`; ingress rate limits are a deployment responsibility |
 
 ## Order simulator and live tracking
 
@@ -139,4 +138,4 @@ sequenceDiagram
 - **PostgreSQL for authority, cache for catalogue:** Constraints, transactions and row locks make ownership and order placement testable. The small dataset fits in memory, so current search does not need vector infrastructure. If discovery data needs to update frequently, add explicit cache invalidation or read from a shared index.
 - **Stateless MCP and thin orchestration:** Session transport and model output do not own carts or purchases. Production instances can serve different requests as long as they share the same database and stable secrets.
 - **Layered verification:** Unit and PostgreSQL integration tests check invariants and real tool contracts. The eval drives live chat and inspects backend state; it has heuristic refusal/clarification checks and only knows the supplied fixtures. See [failure examples and measured results](README.md#end-to-end-evaluation) before treating a feature as reliable.
-- **Scope:** No real payment or dispatch, address geocoding, shared-link group ordering, or weather integration. Speech controls use browser capabilities; preference memory is limited to recent orders. Production email delivery, provider availability and third-party MCP client compatibility must be checked on the actual deployment.
+- **Scope:** No real payment or dispatch, address geocoding, shared-link group ordering, or weather integration. Speech controls use browser capabilities; preference memory is limited to recent orders. Model availability and third-party MCP client compatibility must be checked on the actual deployment.

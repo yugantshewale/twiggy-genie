@@ -53,7 +53,6 @@ button { @apply cursor-pointer select-none disabled:cursor-not-allowed disabled:
 .auth-field-icon { @apply pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground; }
 .auth-content .field { @apply min-h-12 bg-background; }
 .auth-field-icon + .field { @apply pl-10; }
-.auth-content .auth-code { @apply w-full max-w-48 font-mono text-xl tracking-[0.25em]; }
 .menu-tile-icon { @apply grid size-8 shrink-0 place-items-center rounded-md bg-[#f8eae4] text-accent-ink; }
 .auth-art {
   @apply hidden min-h-[40rem] rounded-2xl p-8 text-[#fff2e2] lg:block xl:p-12;

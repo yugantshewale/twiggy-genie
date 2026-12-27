@@ -1,4 +1,4 @@
-from pydantic import EmailStr, Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -38,8 +38,6 @@ class HttpSettings(BaseSettings):
 class AppSettings(Settings, HttpSettings):
     jwt_secret: SecretStr
     jwt_ttl_minutes: int = Field(default=60, ge=1, le=1440)
-    resend_api_key: SecretStr | None = None
-    resend_from: EmailStr | None = None
 
     @field_validator("jwt_secret")
     @classmethod

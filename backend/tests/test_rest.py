@@ -1,20 +1,13 @@
 import asyncio
-import json
-import re
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from uuid import UUID, uuid4
 
-import httpx
 import jwt
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
-from app.api.dependencies import get_sessions, get_settings
-from app.main import create_app
 from app.models import User
-from app.services import signup_verification
 from tests.helpers import (
     EVAL_PROFILE,
     add_item,
@@ -106,65 +99,23 @@ async def test_readiness_and_expired_bearer(client, postgres, eval_user):
         assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-@pytest.fixture
-async def signup_http(postgres, sessions, monkeypatch):
-    sent = []
-
-    def deliver(request):
-        assert request.method == "POST"
-        assert request.url == httpx.URL("https://api.resend.com/emails")
-        assert request.headers["Authorization"] == "Bearer test-resend-key"
-        message = json.loads(request.content)
-        assert message["from"] == "twiggy@example.com"
-        assert message["subject"] == "Your Twiggy verification code"
-        code = re.search(r"\b[0-9]{6}\b", message["text"]).group()
-        sent.append((message["to"][0], code))
-        return httpx.Response(200, json={"id": str(uuid4())})
-
-    monkeypatch.setattr(
-        signup_verification, "AsyncClient",
-        partial(httpx.AsyncClient, transport=httpx.MockTransport(deliver)), raising=False,
-    )
-    settings = type(postgres)(
-        _env_file=None,
-        database_url=postgres.database_url,
-        jwt_secret=postgres.jwt_secret,
-        resend_api_key="test-resend-key",
-        resend_from="twiggy@example.com",
-    )
-    app = create_app(settings)
-    app.dependency_overrides[get_sessions] = lambda: sessions
-    app.dependency_overrides[get_settings] = lambda: settings
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        yield client, sent
-
-
-async def test_signup_login_and_profile_patch_use_argon2(signup_http, sessions):
-    client, sent = signup_http
+async def test_signup_login_and_profile_patch_use_argon2(client, sessions):
     email = f"twiggy-{uuid4().hex}@example.com"
     password = "  a strong test passphrase  "
     request = {"email": email, "password": password, "name": "Tester", "city": "Pune"}
-    challenge = json_response(
-        await client.post("/api/auth/signup/code", json={"email": email.upper()}), 202
-    )
-    assert set(challenge) == {"challenge_id", "email"}
-    assert challenge["email"] == email
-    assert (await client.post("/api/auth/signup", json=request)).status_code == 422
     assert_error(
         await client.post("/api/auth/login", json={"email": email, "password": password}),
         401,
         "unauthorized",
     )
-    assert sent[0][0] == email
-    verified = {**request, **challenge, "code": sent[0][1]}
     results = await asyncio.gather(
-        *(client.post("/api/auth/signup", json=verified) for _ in range(2))
+        client.post("/api/auth/signup", json=request),
+        client.post("/api/auth/signup", json={**request, "email": email.upper()}),
     )
     success, replay = sorted(results, key=lambda response: response.status_code)
     signed_up = json_response(success, 201)
-    assert_error(replay, 400, "invalid_signup_code")
+    assert_error(replay, 409, "email_exists")
+    assert (await client.post("/api/auth/signup/code", json={"email": email})).status_code == 404
     auth = {"Authorization": f"Bearer {signed_up['token']}"}
     profile = json_response(await client.get("/api/profile", headers=auth))
     assert profile["email"] == email and "password_hash" not in profile
@@ -192,11 +143,6 @@ async def test_signup_login_and_profile_patch_use_argon2(signup_http, sessions):
     )
     assert signed_in_profile["id"] == profile["id"]
     assert_error(
-        await client.post("/api/auth/signup/code", json={"email": email}),
-        409,
-        "email_exists",
-    )
-    assert_error(
         await client.post(
             "/api/auth/login", json={"email": email, "password": password.strip()}
         ),
@@ -204,7 +150,7 @@ async def test_signup_login_and_profile_patch_use_argon2(signup_http, sessions):
         "unauthorized",
     )
     failure = await client.post(
-        "/api/auth/signup", json={**verified, "password": "abc123"}
+        "/api/auth/signup", json={**request, "password": "abc123"}
     )
     assert failure.status_code == 422 and "abc123" not in failure.text
 
@@ -224,96 +170,6 @@ async def test_signup_login_and_profile_patch_use_argon2(signup_http, sessions):
     assert (changed["lat"], changed["lng"]) == pytest.approx((28.6139, 77.2090))
     assert changed["allergens"] == ["dairy"]
     assert changed["address"] == "New delivery address"
-
-
-async def test_signup_code_resend_expiry_and_attempts(signup_http, sessions):
-    client, sent = signup_http
-    email = f"twiggy-{uuid4().hex}@example.com"
-    request = {
-        "email": email, "password": "test passphrase", "name": "Tester", "city": "Pune"
-    }
-
-    async def send():
-        return await client.post("/api/auth/signup/code", json={"email": email})
-
-    async def verify(challenge, code, **overrides):
-        return await client.post(
-            "/api/auth/signup", json={**request, **challenge, "code": code, **overrides}
-        )
-
-    async def age(minutes):
-        async with sessions.begin() as session:
-            await session.execute(
-                text(
-                    "UPDATE signup_challenges "
-                    "SET sent_at = sent_at - make_interval(mins => :minutes) "
-                    "WHERE email = :email"
-                ),
-                {"email": email, "minutes": minutes},
-            )
-
-    first, cooldown = sorted(
-        await asyncio.gather(send(), send()), key=lambda response: response.status_code
-    )
-    first_challenge = json_response(first, 202)
-    assert_error(cooldown, 429, "signup_resend_cooldown")
-    assert len(sent) == 1
-    await age(2)
-    second_challenge = json_response(await send(), 202)
-    assert second_challenge != first_challenge
-    assert_error(await verify(first_challenge, sent[0][1]), 400, "invalid_signup_code")
-    code = sent[1][1]
-    assert_error(
-        await verify(second_challenge, code, email=f"other-{email}"),
-        400,
-        "invalid_signup_code",
-    )
-    wrong_code = "000000" if code != "000000" else "000001"
-    for _ in range(5):
-        assert_error(await verify(second_challenge, wrong_code), 400, "invalid_signup_code")
-    assert_error(await verify(second_challenge, code), 400, "invalid_signup_code")
-
-    await age(2)
-    third_challenge = json_response(await send(), 202)
-    await age(11)
-    assert_error(await verify(third_challenge, sent[2][1]), 400, "invalid_signup_code")
-
-
-async def test_failed_resend_keeps_previous_code(signup_http, sessions, monkeypatch):
-    client, sent = signup_http
-    email = f"twiggy-{uuid4().hex}@example.com"
-    original = json_response(
-        await client.post("/api/auth/signup/code", json={"email": email}), 202
-    )
-    async with sessions.begin() as session:
-        await session.execute(
-            text(
-                "UPDATE signup_challenges "
-                "SET sent_at = sent_at - interval '2 minutes' WHERE email = :email"
-            ),
-            {"email": email},
-        )
-
-    def unavailable(_request):
-        return httpx.Response(403, json={"message": "private email provider failure"})
-
-    monkeypatch.setattr(
-        signup_verification, "AsyncClient",
-        partial(httpx.AsyncClient, transport=httpx.MockTransport(unavailable)),
-    )
-    response = await client.post("/api/auth/signup/code", json={"email": email})
-    assert_error(response, 503, "signup_email_unavailable")
-    assert "private email provider failure" not in response.text
-    assert len(sent) == 1
-    account = {
-        **original,
-        "email": email,
-        "code": sent[0][1],
-        "name": "Tester",
-        "city": "Pune",
-        "password": "test passphrase",
-    }
-    assert json_response(await client.post("/api/auth/signup", json=account), 201)["token"]
 
 
 async def test_eval_users_with_same_profile_have_separate_carts_and_orders(

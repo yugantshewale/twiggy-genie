@@ -20,22 +20,16 @@ test("sends a Bearer token and preserves the FastAPI service error", async (t) =
   assert.deepEqual(request, ["/api/backend/profile", "Bearer session-token"]);
 });
 
-test("requests a signup code before sending account details", async (t) => {
+test("creates an account in one request", async (t) => {
   const account = { email: "user@example.com", password: "test password", name: "User", city: "Pune" };
-  const challenge = { challenge_id: "a-challenge-id", email: account.email };
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
     requests.push([url, JSON.parse(options.body)]);
-    return Response.json(url.endsWith("/code") ? challenge : { token: "session-token" });
+    return Response.json({ token: "session-token" }, { status: 201 });
   });
 
-  assert.deepEqual(await api.sendSignupCode(account.email), challenge);
-  const verified = { ...account, ...challenge, code: "012345" };
-  assert.deepEqual(await api.signup(verified), { token: "session-token" });
-  assert.deepEqual(requests, [
-    ["/api/backend/auth/signup/code", { email: account.email }],
-    ["/api/backend/auth/signup", verified],
-  ]);
+  assert.deepEqual(await api.signup(account), { token: "session-token" });
+  assert.deepEqual(requests, [["/api/backend/auth/signup", account]]);
 });
 
 test("decodes named order updates split inside a UTF-8 character", async (t) => {
