@@ -38,8 +38,11 @@ class HttpSettings(BaseSettings):
 class AppSettings(Settings, HttpSettings):
     jwt_secret: SecretStr
     jwt_ttl_minutes: int = Field(default=60, ge=1, le=1440)
-    resend_api_key: SecretStr | None = None
-    resend_from: EmailStr | None = None
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=465, ge=1, le=65535)
+    smtp_from: EmailStr | None = None
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
 
     @field_validator("jwt_secret")
     @classmethod

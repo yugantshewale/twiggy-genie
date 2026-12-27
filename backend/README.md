@@ -38,21 +38,12 @@ Migrations and seeding need only the database settings.
 
 ### Signup email verification
 
-Signup sends codes through the Resend HTTPS API, which works on Render Free.
-
-1. Create a **Sending access** key in [Resend](https://resend.com/api-keys).
-2. For public signup, [verify a domain you own](https://resend.com/domains) and
-   use an address on that domain, such as `accounts@mail.example.com`. For
-   testing without a domain, use `onboarding@resend.dev` and sign up only with
-   the email address associated with your Resend account.
-3. In the Render backend service's **Environment** tab, set `RESEND_API_KEY`
-   to the key and `RESEND_FROM` to the sender email address. Save and deploy
-   the backend version that uses Resend. Remove the old `SMTP_*` settings.
-4. Sign up with a fresh email address to confirm delivery and code verification.
-
-For local development, set the same variables in `backend/.env`. No Vercel
-settings or new database migration are needed. Existing accounts, demo
-profiles, and `/api/eval/token` work without Resend.
+Set `SMTP_HOST`, `SMTP_FROM`, `SMTP_USERNAME`, and `SMTP_PASSWORD` in
+`backend/.env` or the backend service's environment. `SMTP_PORT` defaults to
+465 (implicit TLS). Use a sender address authorized by your SMTP provider.
+Render Free blocks this port; use `main` for signup without email verification
+on that host. Existing accounts, demo profiles, and `/api/eval/token` work
+without SMTP.
 
 `POST /api/auth/signup/code` accepts `{"email":"user@example.com"}` and returns
 a `challenge_id` and the normalized delivery address (the same address Twiggy

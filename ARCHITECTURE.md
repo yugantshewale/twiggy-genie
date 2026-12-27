@@ -16,7 +16,7 @@ flowchart LR
     Rest --> Services["Shared auth, catalogue, cart, order services"]
     Mcp --> Services
     Services --> DB[("PostgreSQL")]
-    Services -->|"Signup email only: HTTPS"| Email["Resend"]
+    Services -->|"Signup email only: SMTP over TLS"| Email["SMTP provider"]
     Data["Supplied JSON fixtures"] -->|"Seed script"| DB
 ```
 
@@ -48,7 +48,7 @@ Alembic creates the initial schema in [`0001`](backend/alembic/versions/0001_ini
 
 ### Auth and email
 
-1. The signup code endpoint normalizes the email, reserves a challenge, checks for an existing account, and sends the six-digit code over HTTPS through Resend. A per-email cooldown and a process-local send limiter control concurrent sends. A failed send rolls back the reservation, preserving a previous valid code.
+1. The signup code endpoint normalizes the email, reserves a challenge, checks for an existing account, and sends the six-digit code over authenticated SMTP with implicit TLS. A per-email cooldown and a process-local send limiter control concurrent sends. A failed send rolls back the reservation, preserving a previous valid code.
 2. Account creation validates the challenge ID against the email, expiry, attempt count and digest under a database lock. Passwords are hashed with Argon2. Successful registration or login issues a signed JWT. Evaluator tokens skip email and password setup and create a separate user using the requested profile.
 3. REST and MCP validate signature, expiry, issuer, audience and subject, then resolve the user. The user ID comes from the authenticated request, never from model-supplied tool arguments. Service queries constrain carts, previews and orders to that user. The app stores the bearer in browser local storage and sends it explicitly; sign-out clears it.
 4. FastMCP validates Host/Origin for deployment and requires bearer auth before processing MCP messages. Each tool resolves the user's profile, validates Pydantic input and serializes a typed output. The transport is stateless; PostgreSQL is where commerce state lives.

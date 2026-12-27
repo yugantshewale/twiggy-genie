@@ -1,8 +1,6 @@
 import asyncio
-import json
 import re
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from uuid import UUID, uuid4
 
 import httpx
@@ -14,7 +12,6 @@ from sqlalchemy.orm import undefer
 from app.api.dependencies import get_sessions, get_settings
 from app.main import create_app
 from app.models import User
-from app.services import signup_verification
 from tests.helpers import (
     EVAL_PROFILE,
     add_item,
@@ -110,27 +107,33 @@ async def test_readiness_and_expired_bearer(client, postgres, eval_user):
 async def signup_http(postgres, sessions, monkeypatch):
     sent = []
 
-    def deliver(request):
-        assert request.method == "POST"
-        assert request.url == httpx.URL("https://api.resend.com/emails")
-        assert request.headers["Authorization"] == "Bearer test-resend-key"
-        message = json.loads(request.content)
-        assert message["from"] == "twiggy@example.com"
-        assert message["subject"] == "Your Twiggy verification code"
-        code = re.search(r"\b[0-9]{6}\b", message["text"]).group()
-        sent.append((message["to"][0], code))
-        return httpx.Response(200, json={"id": str(uuid4())})
+    class SMTP:
+        def __init__(self, host, port, **options):
+            assert (host, port) == ("smtp.example.com", 465)
+            assert options["context"].check_hostname
 
-    monkeypatch.setattr(
-        signup_verification, "AsyncClient",
-        partial(httpx.AsyncClient, transport=httpx.MockTransport(deliver)), raising=False,
-    )
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def login(self, username, password):
+            assert (username, password) == ("twiggy", "test-smtp-password")
+
+        def send_message(self, message):
+            code = re.search(r"\b[0-9]{6}\b", message.get_content()).group()
+            sent.append((message["To"], code))
+
+    monkeypatch.setattr("smtplib.SMTP_SSL", SMTP)
     settings = type(postgres)(
         _env_file=None,
         database_url=postgres.database_url,
         jwt_secret=postgres.jwt_secret,
-        resend_api_key="test-resend-key",
-        resend_from="twiggy@example.com",
+        smtp_host="smtp.example.com",
+        smtp_from="twiggy@example.com",
+        smtp_username="twiggy",
+        smtp_password="test-smtp-password",
     )
     app = create_app(settings)
     app.dependency_overrides[get_sessions] = lambda: sessions
@@ -294,16 +297,13 @@ async def test_failed_resend_keeps_previous_code(signup_http, sessions, monkeypa
             {"email": email},
         )
 
-    def unavailable(_request):
-        return httpx.Response(403, json={"message": "private email provider failure"})
+    def unavailable(*_args, **_kwargs):
+        raise OSError("private SMTP failure")
 
-    monkeypatch.setattr(
-        signup_verification, "AsyncClient",
-        partial(httpx.AsyncClient, transport=httpx.MockTransport(unavailable)),
-    )
+    monkeypatch.setattr("smtplib.SMTP_SSL", unavailable)
     response = await client.post("/api/auth/signup/code", json={"email": email})
     assert_error(response, 503, "signup_email_unavailable")
-    assert "private email provider failure" not in response.text
+    assert "private SMTP failure" not in response.text
     assert len(sent) == 1
     account = {
         **original,

@@ -28,7 +28,7 @@ Source: [public GitHub repository](https://github.com/yugantshewale/twiggy-genie
 | Remote tools | FastMCP, Streamable HTTP, per-user bearer JWT | [`backend/src/app/mcp/server.py`](backend/src/app/mcp/server.py) |
 | Web agent | Next.js App Router, React, TypeScript, Vercel AI SDK, Gemini or Groq | [`frontend/app/api/chat/route.ts`](frontend/app/api/chat/route.ts) |
 | Web UI | React, TanStack Query, browser speech APIs and authenticated SSE | [`frontend/components`](frontend/components) |
-| Signup email | Resend HTTPS API | [`signup_verification.py`](backend/src/app/services/signup_verification.py) |
+| Signup email | Authenticated SMTP over implicit TLS | [`signup_verification.py`](backend/src/app/services/signup_verification.py) |
 | Data and evaluation | Supplied JSON/CSV, pytest, Node test runner, live eval script | [`data/twiggy_genie_v1`](data/twiggy_genie_v1) · [`frontend/scripts/eval.mjs`](frontend/scripts/eval.mjs) |
 
 ## Dataset
@@ -97,7 +97,7 @@ Open <http://localhost:3000> and pick a demo profile. Check or confirm the displ
 
 ### 3. Optional: enable signup email
 
-Create a [Resend Sending access key](https://resend.com/api-keys) and set `RESEND_API_KEY` and `RESEND_FROM` in **the backend environment**. Use `onboarding@resend.dev` to test only with the address on your Resend account. For public signup, [verify a domain you control](https://resend.com/domains) and set `RESEND_FROM` to an address on that domain. Render Free uses the Resend HTTPS API; no SMTP ports are needed.
+This `otp` branch uses the original SMTP signup flow. Set `SMTP_HOST`, `SMTP_PORT` (default `465`), `SMTP_FROM`, `SMTP_USERNAME`, and `SMTP_PASSWORD` in the backend environment. Use an SMTP-capable host: [Render Free blocks outbound port 465](https://render.com/docs/outbound-connections#blocked-ports), so deploy `main` there for signup without email verification.
 
 The UI sends a six-digit code before account creation. It expires after ten minutes or five wrong attempts; resends wait 60 seconds and a failed resend keeps the last valid code. Existing accounts, demo profiles and evaluator tokens do not depend on email. See the [signup routes and setup](backend/README.md#signup-email-verification).
 
@@ -255,7 +255,7 @@ npm run typecheck
 npm run build
 ```
 
-Backend integration tests cover REST, real MCP transport, user isolation, dietary rules, cart/checkout behavior, order status, and signup with a simulated Resend response. Frontend tests cover API calls, checkout approval, stream parsing, commerce state, clarification, budget parsing, and eval scoring. The live model eval above is separate from these deterministic checks.
+Backend integration tests cover REST, real MCP transport, user isolation, dietary rules, cart/checkout behavior, order status, and signup with simulated SMTP delivery. Frontend tests cover API calls, checkout approval, stream parsing, commerce state, clarification, budget parsing, and eval scoring. The live model eval above is separate from these deterministic checks.
 
 ## Deployment
 
@@ -273,7 +273,7 @@ Backend integration tests cover REST, real MCP transport, user isolation, dietar
 | `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW`, `DATABASE_POOL_TIMEOUT` | Optional connection-pool settings; default `10`, `10`, `30` seconds for the timeout |
 | `MCP_ALLOWED_HOSTS` | JSON list of backend hostnames, e.g. `["twiggy-genie-backend-3s1n.onrender.com"]`, without `https://` or paths |
 | `CORS_ORIGINS` | JSON list of allowed origins, e.g. `["https://twiggy-genie-frontend-silk.vercel.app"]`; include the Inspector's origin if using it directly from the browser |
-| `RESEND_API_KEY`, `RESEND_FROM` | Optional; needed only for new email signup |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Needed for signup on this branch; see the SMTP port restriction above |
 
 ### Vercel: Genie
 
@@ -287,7 +287,7 @@ Import the repo with **Root Directory** `frontend` and the Next.js preset. Set `
 | REST works but chat returns `503` when using tools | Call the backend `/mcp` directly. `421 Misdirected Request` means the host is missing from `MCP_ALLOWED_HOSTS`. Set the exact Render hostname and redeploy. |
 | Direct `/mcp` without a token returns `401` | Expected; the host reached bearer auth. Get a fresh evaluator token and use it for `tools/list`. If the MCP client shows `403` with an Origin, check `CORS_ORIGINS`. |
 | Chats fail before returning model text | Check Vercel's server-side provider variables, model ID, quota, and `/mcp` connection. A clarification response can work even when MCP or the model is unavailable. |
-| Signup code does not arrive | Check Render's `RESEND_API_KEY` and `RESEND_FROM` and the Resend email activity. The test sender can deliver only to your Resend account email. |
+| Signup code does not arrive | Check the SMTP sender credentials and confirm that the backend host allows outbound port 465. Render Free blocks it. |
 | Confirmation expired or cart changed | Preview again and approve the new total. Check that Vercel instances share `GENIE_CHECKOUT_SECRET`. |
 
 ## Assessment checklist
