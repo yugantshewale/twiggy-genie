@@ -1,6 +1,8 @@
 import asyncio
+import json
 import re
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import UUID, uuid4
 
 import httpx
@@ -12,6 +14,7 @@ from sqlalchemy.orm import undefer
 from app.api.dependencies import get_sessions, get_settings
 from app.main import create_app
 from app.models import User
+from app.services import signup_verification
 from tests.helpers import (
     EVAL_PROFILE,
     add_item,
@@ -107,33 +110,27 @@ async def test_readiness_and_expired_bearer(client, postgres, eval_user):
 async def signup_http(postgres, sessions, monkeypatch):
     sent = []
 
-    class SMTP:
-        def __init__(self, host, port, **options):
-            assert (host, port) == ("smtp.example.com", 465)
-            assert options["context"].check_hostname
+    def deliver(request):
+        assert request.method == "POST"
+        assert request.url == httpx.URL("https://api.resend.com/emails")
+        assert request.headers["Authorization"] == "Bearer test-resend-key"
+        message = json.loads(request.content)
+        assert message["from"] == "twiggy@example.com"
+        assert message["subject"] == "Your Twiggy verification code"
+        code = re.search(r"\b[0-9]{6}\b", message["text"]).group()
+        sent.append((message["to"][0], code))
+        return httpx.Response(200, json={"id": str(uuid4())})
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_):
-            pass
-
-        def login(self, username, password):
-            assert (username, password) == ("twiggy", "test-smtp-password")
-
-        def send_message(self, message):
-            code = re.search(r"\b[0-9]{6}\b", message.get_content()).group()
-            sent.append((message["To"], code))
-
-    monkeypatch.setattr("smtplib.SMTP_SSL", SMTP)
+    monkeypatch.setattr(
+        signup_verification, "AsyncClient",
+        partial(httpx.AsyncClient, transport=httpx.MockTransport(deliver)), raising=False,
+    )
     settings = type(postgres)(
         _env_file=None,
         database_url=postgres.database_url,
         jwt_secret=postgres.jwt_secret,
-        smtp_host="smtp.example.com",
-        smtp_from="twiggy@example.com",
-        smtp_username="twiggy",
-        smtp_password="test-smtp-password",
+        resend_api_key="test-resend-key",
+        resend_from="twiggy@example.com",
     )
     app = create_app(settings)
     app.dependency_overrides[get_sessions] = lambda: sessions
@@ -297,13 +294,16 @@ async def test_failed_resend_keeps_previous_code(signup_http, sessions, monkeypa
             {"email": email},
         )
 
-    def unavailable(*_args, **_kwargs):
-        raise OSError("private SMTP failure")
+    def unavailable(_request):
+        return httpx.Response(403, json={"message": "private email provider failure"})
 
-    monkeypatch.setattr("smtplib.SMTP_SSL", unavailable)
+    monkeypatch.setattr(
+        signup_verification, "AsyncClient",
+        partial(httpx.AsyncClient, transport=httpx.MockTransport(unavailable)),
+    )
     response = await client.post("/api/auth/signup/code", json={"email": email})
     assert_error(response, 503, "signup_email_unavailable")
-    assert "private SMTP failure" not in response.text
+    assert "private email provider failure" not in response.text
     assert len(sent) == 1
     account = {
         **original,
@@ -420,14 +420,20 @@ async def test_catalogue_search_uses_aliases_and_flavor_tags(client, eval_user):
 async def test_nonveg_filter_selects_meat_and_respects_profile(client, eval_user):
     for diet in ("nonveg", "veg"):
         auth = await eval_user(diet=diet)
-        search = json_response(
-            await client.get("/api/restaurants", params={"veg_type": "nonveg"}, headers=auth)
+        search_response = await client.get(
+            "/api/restaurants", params={"veg_type": "nonveg"}, headers=auth
         )
-        menu = json_response(
-            await client.get("/api/restaurants/R001/menu", params={"veg_type": "nonveg"}, headers=auth)
+        menu_response = await client.get(
+            "/api/restaurants/R001/menu", params={"veg_type": "nonveg"}, headers=auth
         )
+        if diet == "veg":
+            assert_error(search_response, 422, "diet_conflict")
+            assert_error(menu_response, 422, "diet_conflict")
+            continue
+        search = json_response(search_response)
+        menu = json_response(menu_response)
         dishes = [dish for restaurant in search["restaurants"] for dish in restaurant["dishes"]]
-        assert bool(dishes) == bool(menu["dishes"]) == (diet == "nonveg")
+        assert dishes and menu["dishes"]
         assert all(dish["veg_type"] == "nonveg" for dish in dishes + menu["dishes"])
 
 
@@ -531,13 +537,7 @@ async def test_diet_is_enforced_in_menu_and_cart(
     client, eval_user, diet, dish_id, restaurant_id, allowed
 ):
     auth = await eval_user(diet=diet)
-    menu = json_response(
-        await client.get(
-            f"/api/restaurants/{restaurant_id}/menu",
-            params={"diet": "nonveg"},
-            headers=auth,
-        )
-    )
+    menu = json_response(await client.get(f"/api/restaurants/{restaurant_id}/menu", headers=auth))
     assert (dish_id in {dish["id"] for dish in menu["dishes"]}) is allowed
     response = await client.post("/api/cart", headers=auth, json={"dish_id": dish_id})
     if allowed:

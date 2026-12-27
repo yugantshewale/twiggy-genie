@@ -1,12 +1,10 @@
 import hmac
 import secrets
-import smtplib
-import ssl
 from datetime import timedelta
-from email.message import EmailMessage
 from uuid import UUID, uuid4
 
-from anyio import CapacityLimiter, to_thread
+from anyio import CapacityLimiter
+from httpx import AsyncClient, HTTPError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -30,33 +28,24 @@ def _digest(settings: AppSettings, challenge_id: UUID, code: str) -> bytes:
     )
 
 
-def _deliver(settings: AppSettings, email: str, code: str) -> None:
-    if not (
-        settings.smtp_host and settings.smtp_from
-        and settings.smtp_username and settings.smtp_password
-        and settings.smtp_password.get_secret_value()
-    ):
-        raise _unavailable()
-    message = EmailMessage()
-    message["From"] = settings.smtp_from
-    message["To"] = email
-    message["Subject"] = "Your Twiggy verification code"
-    message.set_content(
-        f"Your Twiggy signup code is {code}. It expires in 10 minutes.\n\n"
-        "If you didn't request this code, you can ignore this email."
-    )
+async def _deliver(api_key: str, sender: str, email: str, code: str) -> None:
     try:
-        with smtplib.SMTP_SSL(
-            settings.smtp_host,
-            settings.smtp_port,
-            timeout=5,
-            context=ssl.create_default_context(),
-        ) as smtp:
-            smtp.login(
-                settings.smtp_username, settings.smtp_password.get_secret_value()
+        async with AsyncClient(timeout=5) as client:
+            response = await client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "from": sender,
+                    "to": [email],
+                    "subject": "Your Twiggy verification code",
+                    "text": (
+                        f"Your Twiggy signup code is {code}. It expires in 10 minutes.\n\n"
+                        "If you didn't request this code, you can ignore this email."
+                    ),
+                },
             )
-            smtp.send_message(message)
-    except OSError:
+            response.raise_for_status()
+    except HTTPError:
         raise _unavailable() from None
 
 
@@ -69,7 +58,9 @@ def _unavailable() -> ServiceError:
 async def send_code(
     sessions: async_sessionmaker[AsyncSession], settings: AppSettings, email: str
 ) -> UUID:
-    if not settings.smtp_host:
+    api_key = settings.resend_api_key
+    sender = settings.resend_from
+    if not api_key or not sender:
         raise _unavailable()
     challenge_id = uuid4()
     code = f"{secrets.randbelow(1_000_000):06d}"
@@ -98,8 +89,8 @@ async def send_code(
             raise ServiceError(
                 "signup_resend_cooldown", "Wait a minute between verification emails.", 429
             )
-        # Roll back the replacement if SMTP fails; the previous code stays valid.
-        await to_thread.run_sync(_deliver, settings, email, code)
+        # Roll back the replacement if email delivery fails; the previous code stays valid.
+        await _deliver(api_key.get_secret_value(), sender, email, code)
         await session.execute(
             update(SignupChallenge)
             .where(SignupChallenge.email == email)
