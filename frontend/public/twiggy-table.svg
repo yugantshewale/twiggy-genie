@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 880" preserveAspectRatio="xMidYMax slice">
+  <defs>
+    <radialGradient id="ceramic" cx=".37" cy=".26" r=".85">
+      <stop stop-color="#ffedcc"/>
+      <stop offset="1" stop-color="#d8a66d"/>
+    </radialGradient>
+    <linearGradient id="tikka" x2=".9" y2="1">
+      <stop stop-color="#ffab4e"/>
+      <stop offset="1" stop-color="#c84323"/>
+    </linearGradient>
+    <pattern id="linen" width="42" height="42" patternUnits="userSpaceOnUse">
+      <path d="M0 0h42v42H0z" fill="#ed8e62"/>
+      <path d="M0 0h42v14H0zM0 0h14v42H0z" fill="#ffc583" opacity=".55"/>
+      <path d="M0 21h42M21 0v42" stroke="#923823" opacity=".32"/>
+    </pattern>
+    <g id="paneer">
+      <path d="M-43-22Q-43-29-36-32L25-40Q33-40 37-31L49 18Q50 26 43 30L-20 43Q-29 45-33 36Z" fill="#8f341f"/>
+      <path d="M-45-28Q-45-36-37-38L20-48Q29-50 34-40L45 7Q48 16 39 19L-23 31Q-31 32-34 24Z" fill="url(#tikka)" stroke="#f1a452" stroke-width="2"/>
+      <path d="M-26-29l10 46M-9-34L2 13M8-38l12 46M24-38L35 4" stroke="#8d3020" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+      <path d="m-27-10 6-4m31 8 5 2m-24 13 4-5m23-29 4 4" stroke="#fbc77d" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="herb" fill="#517140">
+      <path d="M0 10Q-22-13-20-28Q-4-28 0 0Q2-31 20-34Q25-19 5 3Q22-13 33-7Q27 8 0 10Z"/>
+      <path d="M0 18Q4 2 12-22" fill="none" stroke="#759355" stroke-width="2"/>
+    </g>
+  </defs>
+  <path d="M0 0h760v880H0z" fill="#843b2a"/>
+  <path d="m369 883 393-460v457Z" fill="#4d261b" opacity=".25"/>
+  <path d="m395 880 365-438v438Z" fill="url(#linen)"/>
+  <ellipse cx="531" cy="677" rx="301" ry="272" fill="#4e261a" opacity=".37" transform="rotate(-19 531 677)"/>
+  <circle cx="533" cy="641" r="274" fill="url(#ceramic)" stroke="#fee6bb" stroke-width="9"/>
+  <circle cx="533" cy="641" r="251" fill="none" stroke="#ab603e" stroke-width="2" stroke-dasharray="2 7"/>
+  <circle cx="533" cy="641" r="232" fill="none" stroke="#fdf0cc" stroke-width="3"/>
+  <g transform="translate(600 565) rotate(13)">
+    <path d="M-106-95Q-5-164 103-80Q146-27 112 88Q82 145-16 122Q-124 128-146 45Q-162-26-106-95Z" fill="#ad683c" opacity=".3" transform="translate(2 11)"/>
+    <path d="M-106-95Q-5-164 103-80Q146-27 112 88Q82 145-16 122Q-124 128-146 45Q-162-26-106-95Z" fill="#e2ad64" stroke="#ba7e4b" stroke-width="3"/>
+    <path d="M-90-82Q5-137 84-75Q121-23 96 75Q61 112-10 105Q-104 112-125 40Q-141-22-90-82Z" fill="#f3c77f"/>
+    <g fill="#95613c" opacity=".68">
+      <ellipse cx="-72" cy="-39" rx="12" ry="8"/><ellipse cx="-36" cy="-74" rx="5" ry="9"/><ellipse cx="32" cy="-74" rx="12" ry="5"/>
+      <ellipse cx="76" cy="-12" rx="7" ry="13"/><ellipse cx="18" cy="-28" rx="9" ry="5"/><ellipse cx="-53" cy="27" rx="9" ry="15"/>
+      <ellipse cx="27" cy="46" rx="14" ry="8"/><ellipse cx="71" cy="71" rx="9" ry="4"/>
+    </g>
+  </g>
+  <g transform="translate(498 657) rotate(-14)">
+    <path d="M-145-80l281 8m-275 90 286 4m-242 84 220 2" stroke="#996437" stroke-width="7" stroke-linecap="round"/>
+    <use href="#paneer" transform="translate(-84 -78) rotate(-12)"/>
+    <use href="#paneer" transform="translate(8 -68) rotate(25)"/>
+    <use href="#paneer" transform="translate(91 -63) rotate(3)"/>
+    <use href="#paneer" transform="translate(-90 18) rotate(18)"/>
+    <use href="#paneer" transform="translate(1 22) rotate(-12)"/>
+    <use href="#paneer" transform="translate(96 25) rotate(19)"/>
+    <use href="#paneer" transform="translate(-49 104) rotate(-7) scale(.88)"/>
+    <use href="#paneer" transform="translate(38 109) rotate(15) scale(.9)"/>
+    <use href="#herb" transform="translate(43 -28) rotate(24) scale(.7)"/>
+    <use href="#herb" transform="translate(-51 67) rotate(-33) scale(.8)"/>
+    <use href="#herb" transform="translate(99 75) rotate(61) scale(.6)"/>
+  </g>
+  <g transform="translate(386 465) rotate(-15)">
+    <ellipse cy="8" rx="72" ry="67" fill="#653e27" opacity=".32"/>
+    <circle r="69" fill="#f6ddb0" stroke="#fff2d3" stroke-width="5"/>
+    <circle r="54" fill="#5e7b3c"/>
+    <path d="M-35 11C-32-30 29-28 31 0c3 26-35 29-42 9-6-15 22-22 24-7" fill="none" stroke="#84984e" stroke-width="5" stroke-linecap="round"/>
+    <use href="#herb" transform="translate(-4 11) scale(.55)" opacity=".8"/>
+  </g>
+  <g transform="translate(641 753) rotate(-26)">
+    <path d="M-56 0a56 56 0 0 0 112 0Z" fill="#678044" stroke="#536c35" stroke-width="3"/>
+    <path d="M-46 4a46 46 0 0 0 92 0Z" fill="#d2d990"/>
+    <path d="M0 4v45M0 4l-29 33M0 4l29 33M0 4l-41 13M0 4l41 13" fill="none" stroke="#f4e7ad" stroke-width="3"/>
+  </g>
+</svg>
